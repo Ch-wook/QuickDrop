@@ -1,0 +1,25 @@
+# Render Blueprint specification: https://render.com/docs/blueprint-spec
+# QuickDrop keeps rooms in memory; keep a single instance (default: 1).
+services:
+  - type: web
+    name: quickdrop
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore
+    plan: free
+    branch: main
+    autoDeployTrigger: commit
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ROOM_TTL
+        value: "600000"
+      - key: MAX_FILE_SIZE
+        value: "209715200"
+      - key: MAX_SESSION_BYTES
+        value: "209715200"

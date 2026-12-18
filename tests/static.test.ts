@@ -103,4 +103,32 @@ describe('production asset delivery', () => {
     }
     expect((await get('/assets/%ZZ')).status).toBe(400);
   });
+  it('rewrites canonical, og:url, robots.txt, and sitemap.xml to the deployed publicUrl', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'quickdrop-static-origin-'));
+    const customApp = express();
+    const customServer = createServer(customApp);
+    try {
+      await writeFile(
+        path.join(dir, 'index.html'),
+        '<!doctype html><head><link rel="canonical" href="https://quickdrop.onrender.com/" /><meta property="og:url" content="https://quickdrop.onrender.com/" /></head>',
+      );
+      await writeFile(path.join(dir, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://quickdrop.onrender.com/sitemap.xml\n');
+      await writeFile(path.join(dir, 'sitemap.xml'), '<urlset><url><loc>https://quickdrop.onrender.com/</loc></url></urlset>\n');
+      mountStatic(customApp, dir, 'https://quickdrop-abc1.onrender.com');
+      await new Promise<void>(resolve => customServer.listen(0, '127.0.0.1', resolve));
+      const base = `http://127.0.0.1:${(customServer.address() as { port: number }).port}`;
+      const htmlRes = await fetch(`${base}/`);
+      expect(htmlRes.headers.get('cache-control')).toBe('no-cache');
+      const html = await htmlRes.text();
+      expect(html).toContain('rel="canonical" href="https://quickdrop-abc1.onrender.com/"');
+      expect(html).toContain('property="og:url" content="https://quickdrop-abc1.onrender.com/"');
+      const robots = await (await fetch(`${base}/robots.txt`)).text();
+      expect(robots).toContain('Sitemap: https://quickdrop-abc1.onrender.com/sitemap.xml');
+      const sitemap = await (await fetch(`${base}/sitemap.xml`)).text();
+      expect(sitemap).toContain('<loc>https://quickdrop-abc1.onrender.com/</loc>');
+    } finally {
+      await new Promise<void>(resolve => customServer.close(() => resolve()));
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,12 +1,24 @@
 import type { Express, NextFunction, Request, Response } from 'express';
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 type Variant = { encoding: 'br' | 'gzip' | 'identity'; file: string };
-type StaticFile = { file: string; variants: Variant[]; negotiate: boolean; cache: string };
+type StaticFile = { file: string; variants: Variant[]; negotiate: boolean; cache: string; content?: string };
 
-export function mountStatic(app: Express, directory = path.resolve('dist/client')) {
+function rewritePublicOrigin(url: string, content: string, origin: string) {
+  if (url === '/index.html') {
+    return content
+      .replace(/(rel="canonical"\s+href=")[^"]*(")/, `$1${origin}/$2`)
+      .replace(/(property="og:url"\s+content=")[^"]*(")/, `$1${origin}/$2`);
+  }
+  if (url === '/robots.txt') return content.replace(/^(Sitemap:\s*).+$/m, `$1${origin}/sitemap.xml`);
+  if (url === '/sitemap.xml') return content.replace(/(<loc>)[^<]*(<\/loc>)/, `$1${origin}/$2`);
+  return undefined;
+}
+
+export function mountStatic(app: Express, directory = path.resolve('dist/client'), publicUrl = '') {
   const root = path.resolve(directory);
+  const origin = publicUrl ? new URL(publicUrl).origin : '';
   const files = new Map<string, StaticFile>();
   function collect(directory: string) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -25,7 +37,10 @@ export function mountStatic(app: Express, directory = path.resolve('dist/client'
       const immutable = asset && /^.+-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(entry.name);
       const cache = /\.html$/.test(entry.name) ? 'no-cache'
         : immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
-      files.set(url, { file, variants, negotiate, cache });
+      const content = origin && (url === '/index.html' || url === '/robots.txt' || url === '/sitemap.xml')
+        ? rewritePublicOrigin(url, readFileSync(file, 'utf8'), origin)
+        : undefined;
+      files.set(url, { file, variants, negotiate, cache, content });
     }
   }
   collect(root);
@@ -39,6 +54,10 @@ export function mountStatic(app: Express, directory = path.resolve('dist/client'
     if (!variant) { res.set('Cache-Control', 'no-store').status(406).end(); return; }
     res.type(path.extname(resource.file));
     res.set('Cache-Control', resource.cache);
+    if (resource.content !== undefined) {
+      res.send(resource.content);
+      return;
+    }
     if (variant.encoding !== 'identity') res.set('Content-Encoding', variant.encoding);
     res.sendFile(variant.file, { cacheControl: false, acceptRanges: false, dotfiles: 'deny' }, error => {
       if (error) {

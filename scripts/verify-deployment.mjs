@@ -5,8 +5,8 @@ import path from 'node:path';
 // Verify the public server serves this checkout's build, not merely a healthy
 // previous deployment. Never print /api/config credentials.
 try {
-  const value = process.argv[2] || process.env.PUBLIC_URL;
-  if (!value) throw new Error('Usage: npm run deploy:verify -- https://your-service.example');
+  const value = process.argv[2] || process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!value) throw new Error('Usage: npm run deploy:verify -- https://your-service.onrender.com');
   const base = new URL(value);
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new Error('Provide a plain HTTPS origin.');
   const localHtml = await readFile('dist/client/index.html', 'utf8');
@@ -23,7 +23,7 @@ try {
   if (health.ok !== true) throw new Error('Health check failed.');
   const config = await (await get('/api/config')).json();
   if (config.publicUrl !== base.origin) throw new Error('PUBLIC_URL does not match the deployed origin.');
-  if (process.env.EXPECTED_MAX_FILE_SIZE && config.maxFileSize !== Number(process.env.EXPECTED_MAX_FILE_SIZE)) throw new Error(`MAX_FILE_SIZE is ${config.maxFileSize}, expected ${process.env.EXPECTED_MAX_FILE_SIZE}. Check Railway variables.`);
+  if (process.env.EXPECTED_MAX_FILE_SIZE && config.maxFileSize !== Number(process.env.EXPECTED_MAX_FILE_SIZE)) throw new Error(`MAX_FILE_SIZE is ${config.maxFileSize}, expected ${process.env.EXPECTED_MAX_FILE_SIZE}. Check Render environment variables.`);
   const document = await get('/');
   const remoteHtml = await document.text();
   for (const asset of assets) {
@@ -44,7 +44,10 @@ try {
   if (!title || !remoteHtml.includes(`<title>${title}</title>`)) throw new Error('The deployed page title differs from the local build.');
   if (!remoteHtml.includes(`rel="canonical" href="${base.origin}/"`)) throw new Error('The canonical URL does not match the deployed origin.');
   for (const name of ['robots.txt', 'sitemap.xml']) {
-    const expected = await readFile(path.join('dist/client', name), 'utf8');
+    const raw = await readFile(path.join('dist/client', name), 'utf8');
+    const expected = name === 'robots.txt'
+      ? raw.replace(/^(Sitemap:\s*).+$/m, `$1${base.origin}/sitemap.xml`)
+      : raw.replace(/(<loc>)[^<]*(<\/loc>)/, `$1${base.origin}/$2`);
     const actual = await (await get(`/${name}`)).text();
     if (actual.replaceAll('\r\n', '\n') !== expected.replaceAll('\r\n', '\n')) throw new Error(`${name} differs from the local build.`);
   }

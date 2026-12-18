@@ -3,7 +3,9 @@ import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises';
 // This notifies Naver of a changed public home page; it does not guarantee
 // indexing. Never submit temporary /join URLs or transferred content.
 try {
-  const base = new URL(process.argv[2] || 'https://dropgo.up.railway.app');
+  const target = process.argv[2] || process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!target) throw new Error('Usage: npm run search:submit -- https://your-service.onrender.com');
+  const base = new URL(target);
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new Error('Provide a plain HTTPS origin.');
   const files = (await readdir('public')).filter(name => /^[a-f0-9]{32}\.txt$/.test(name));
   if (files.length !== 1) throw new Error('Expected exactly one public IndexNow verification file.');

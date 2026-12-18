@@ -3,4 +3,4 @@ Allow: /
 Disallow: /api/
 Disallow: /ws
 
-Sitemap: https://dropgo.up.railway.app/sitemap.xml
+Sitemap: https://quickdrop.onrender.com/sitemap.xml

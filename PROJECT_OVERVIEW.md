@@ -7,7 +7,7 @@ QuickDrop은 앱 설치와 로그인 없이 두 기기를 QR 또는 6자리 코�
 - 서비스: **https://dropgo.up.railway.app**
 - 짧은 접속 링크: **[da.gd/quickdrop](https://da.gd/quickdrop)**. 숫자 없이 서비스 이름을 입력합니다. 신규 링크 안내가 나오면 홈페이지 주소를 누릅니다. [사용 방법](./README.md#짧은-주소로-바로-사용하기), [등록 확인](./SHORT_LINK.md)
 - GitHub: [Ch-wook/QuickDrop](https://github.com/Ch-wook/QuickDrop), `main`
-- 배포: Railway `quickdrop` / `production`, GitHub 푸시 자동 배포
+- 배포: Render (`render.yaml` Blueprint / Docker, `main` 브랜치 자동 배포; 이전 Railway 이력은 [DEPLOYMENT.md](./DEPLOYMENT.md))
 - 최신 기능 변경: 받은 파일 **선택·전체 ZIP 다운로드**, 준비 진행률·취소·다시 저장. 이전 상대별 대화방에서도 재연결 없이 다운로드합니다. [다운로드 안내](./BULK_DOWNLOADS.md), [대화방 구성](./HISTORY_ROOMS.md), [연결 복구](./RELIABILITY.md)
 - 상세 운영 확인: [DEPLOYMENT.md](./DEPLOYMENT.md), [VALIDATION.md](./VALIDATION.md)
 
@@ -55,7 +55,7 @@ QuickDrop은 앱 설치와 로그인 없이 두 기기를 QR 또는 6자리 코�
 
 ```mermaid
 flowchart LR
-  A[PC / 휴대폰 A] <-->|연결 신호: WSS| S[Railway Node.js 서버]
+  A[PC / 휴대폰 A] <-->|연결 신호: WSS| S[Render Node.js 서버]
   S <-->|연결 신호: WSS| B[PC / 휴대폰 B]
   A <-->|텍스트·파일: WebRTC| B
 ```
@@ -70,7 +70,7 @@ flowchart LR
 | `public/`, `index.html` | favicon, 검색 메타데이터·사이트맵·소유 증명 파일 |
 | `scripts/` | 모바일 개발 터널, 압축, 배포 검증, 검색 수집 알림 |
 | `tests/` | 단위·통합 검사와 실제 브라우저 전송 검사 |
-| `Dockerfile`, `railway.json`, `compose.yaml` | 빌드·실행·배포 구성 |
+| `Dockerfile`, `render.yaml`, `compose.yaml` | 빌드·실행·배포 구성 |
 
 기술 구성: React 19, TypeScript, Vite, Node.js 24, Express 5, ws, Zod, fflate, Vitest, Playwright. ZIP은 256KiB씩 읽어 브라우저에서 생성하며 다운로드 모듈은 버튼을 누를 때 불러옵니다. 파일별 역할과 API는 [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md)에 정리했습니다.
 
@@ -96,7 +96,7 @@ QR 라이브러리 지연 로딩으로 초기 JS gzip 예상 크기를 115.98kB�
 
 ## 배포와 검색 운영
 
-Railway 서비스는 한 개의 Node.js 프로세스로 프런트엔드·API·WebSocket을 제공합니다. Room이 메모리에 있으므로 replica는 1개로 유지합니다. `PUBLIC_URL`과 실제 HTTPS 주소가 일치해야 합니다.
+Render 웹 서비스(`render.yaml` + `Dockerfile`)는 한 개의 Node.js 프로세스로 프런트엔드·API·WebSocket을 제공합니다. Room이 메모리에 있으므로 인스턴스는 1개로 유지합니다. `PUBLIC_URL`을 생략하면 Render의 `RENDER_EXTERNAL_URL`이 자동으로 사용됩니다.
 
 로컬 개발은 Node.js 22.12 이상에서 다음 명령으로 시작합니다. `http://localhost:3000`은 같은 PC의 브라우저 테스트용이며, 실제 기기 간 사용에는 위 공개 HTTPS 주소를 엽니다.
 
@@ -111,7 +111,7 @@ npm run dev
 npm test
 npm run build
 $env:EXPECTED_MAX_FILE_SIZE = '209715200'
-npm run deploy:verify -- https://dropgo.up.railway.app
+npm run deploy:verify -- https://<your-service>.onrender.com
 Remove-Item Env:EXPECTED_MAX_FILE_SIZE
 ```
 

@@ -20,7 +20,7 @@ QuickDrop은 웹사이트와 QR 또는 연결 코드로 **동등한 두 기기**
 | QR | qrcode | HTTPS 참가 링크 이미지 생성 |
 | 일괄 다운로드 | fflate | 브라우저에서 받은 파일의 ZIP 생성, 지연 로딩 |
 | 검증 | Vitest, Playwright, jsQR, pngjs | 단위·통합·실제 브라우저·QR 해독 테스트 |
-| 배포 | Docker, Compose, Railway 설정 | 단일 Node 프로세스 운영 |
+| 배포 | Docker, Compose, Render(`render.yaml`) | 단일 Node 프로세스 운영 |
 | 휴대폰 개발 확인 | Cloudflare Quick Tunnel | 임시 HTTPS/WSS 접속 주소 |
 
 ## 3. 폴더와 파일
@@ -89,7 +89,7 @@ QuickDrop/
 ├─ playwright.config.ts       로컬 또는 외부 HTTPS E2E 실행
 ├─ Dockerfile                 빌드 단계와 non-root 실행 단계
 ├─ compose.yaml               로컬 컨테이너 실행
-├─ railway.json               Docker 빌드, healthcheck, 1 replica 배포
+├─ render.yaml                Render Blueprint (Docker 빌드, healthcheck, 단일 인스턴스)
 ├─ .env.example               환경 변수 예시
 ├─ .gitignore / .dockerignore
 ├─ README.md                  사용/개발/운영 설명
@@ -225,14 +225,14 @@ npm start
 docker compose up --build -d
 ```
 
-Railway의 `quickdrop` 서비스에 GitHub `Ch-wook/QuickDrop`의 `main` 소스를 연결했습니다. `railway.json` + `Dockerfile`로 코드 `91aba3b`를 배포했으며 **https://dropgo.up.railway.app** 에서 최신 JS/CSS·압축·캐시 일치와 공개 QR/전송을 검증했습니다. `/api/config`의 `PUBLIC_URL`도 같은 HTTPS origin입니다. 운영 설정은 `TRUST_PROXY=1`, `HOST=0.0.0.0`을 기준으로 하며 Room이 메모리 상태이므로 **replica는 1개**로 유지합니다. 후속 문서 커밋 `d783cd9`의 푸시 자동 배포도 성공했습니다. 배포 증거와 남아 있는 CLI 인증 제한은 [DEPLOYMENT.md](./DEPLOYMENT.md)에 기록합니다.
+Render Blueprint(`render.yaml`) + `Dockerfile`로 GitHub `Ch-wook/QuickDrop`의 `main` 브랜치를 배포합니다. Render가 `PORT`(기본 10000)와 `RENDER_EXTERNAL_URL`을 자동 제공하므로 `PUBLIC_URL`을 생략해도 발급된 HTTPS 주소와 QR·canonical·sitemap이 자동으로 일치합니다. 커스텀 도메인 사용 시 `PUBLIC_URL`을 지정합니다. 운영 설정은 `TRUST_PROXY=1`, `HOST=0.0.0.0`을 기준으로 하며 Room이 메모리 상태이므로 **인스턴스는 1개**로 유지합니다. 이전 Railway 배포 이력과 상세 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md)에 기록합니다.
 
 ## 9. 주요 환경 변수
 
 | 변수 | 기본값/설명 |
 |---|---|
-| `PORT` / `HOST` | 3000 / 0.0.0.0; 호스팅이 제공하는 PORT 사용 가능 |
-| `PUBLIC_URL` | 두 기기에서 접속할 HTTPS origin; localhost/HTTP 값은 거부 |
+| `PORT` / `HOST` | 3000 / 0.0.0.0; Render 등 호스팅이 제공하는 PORT 자동 사용 |
+| `PUBLIC_URL` | 두 기기에서 접속할 HTTPS origin; 생략 시 Render의 `RENDER_EXTERNAL_URL` 사용, localhost/HTTP 값은 거부 |
 | `ROOM_TTL` | 600000ms; 2 Peer 미만 대기 Room TTL |
 | `MAX_FILE_SIZE` | 209715200 bytes; 파일당 200MiB |
 | `MAX_SESSION_BYTES` | 209715200 bytes |
@@ -260,8 +260,8 @@ npm run test:e2e
 공개 HTTPS 테스트(PowerShell):
 
 ```powershell
-npm run deploy:verify -- https://dropgo.up.railway.app
-$env:E2E_BASE_URL = 'https://dropgo.up.railway.app'
+npm run deploy:verify -- https://<your-service>.onrender.com
+$env:E2E_BASE_URL = 'https://<your-service>.onrender.com'
 npm run test:e2e -- --project=chromium --project=firefox
 Remove-Item Env:E2E_BASE_URL
 ```
@@ -284,4 +284,4 @@ Remove-Item Env:E2E_BASE_URL
 - [README](./README.md): 실행·기능·환경 설정
 - [검증 기록](./VALIDATION.md): 실제 통과 결과와 제한
 - [Cloudflare Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/): 임시 HTTPS 개발 주소
-- [Railway Public Networking](https://docs.railway.com/networking/public-networking): 호스팅 HTTPS 도메인
+- [Render Blueprints](https://render.com/docs/blueprint-spec): Render IaC 배포 및 HTTPS 도메인

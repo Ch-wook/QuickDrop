@@ -19,19 +19,19 @@
 네이버는 IndexNow를 지원합니다. `scripts/search-submit.mjs`는 배포된 소유 증명 파일의 내용과 홈페이지 접근 가능 여부를 확인한 뒤 공식 단일 URL GET 방식으로 홈페이지 한 개를 알립니다. 첫 POST 요청은 HTTP 422였고, 같은 홈페이지와 키를 사용한 공식 단일 URL GET 요청이 HTTP 200으로 성공하여 이 방식으로 정리했습니다.
 
 ```sh
-npm run search:submit -- https://dropgo.up.railway.app
+npm run search:submit -- https://<your-service>.onrender.com
 ```
 
-먼저 `public/<IndexNow-key>.txt`가 같은 공개 서버에 배포되어 있어야 합니다. 이 파일은 의도적으로 공개하는 사이트 소유 증명이며 Railway·GitHub·Google 계정의 로그인 토큰이 아닙니다. 계정 인증정보나 Room URL을 제출하지 않습니다.
+먼저 `public/<IndexNow-key>.txt`가 같은 공개 서버에 배포되어 있어야 합니다. 이 파일은 의도적으로 공개하는 사이트 소유 증명이며 Render·GitHub·Google 계정의 로그인 토큰이 아닙니다. 계정 인증정보나 Room URL을 제출하지 않습니다.
 
 결과는 Git에서 제외된 `.quickdrop/search-submission.json`에 저장합니다. HTTP `200`은 요청 수신 성공, `202`는 수신 후 키 확인 대기입니다. 둘 다 검색 결과 노출을 확인한 상태가 아닙니다. [네이버 요청 형식과 응답 코드](https://searchadvisor.naver.com/guide/indexnow-request)
 
 ## Google 확인은 선택 사항
 
-소유자가 Google Search Console에 `https://dropgo.up.railway.app/`을 **URL 접두어 속성**으로 추가하고 제공받은 HTML 파일 또는 메타 태그로 소유권을 확인할 수 있습니다. 제공된 실제 검증값을 사용해야 하며 현재 저장소에는 임의의 Google/Naver 계정 검증 태그를 넣지 않았습니다. [Google 소유권 확인 안내](https://support.google.com/webmasters/answer/9008080?hl=en)
+소유자가 Google Search Console에 실제 운영 주소(`https://<your-service>.onrender.com/`)를 **URL 접두어 속성**으로 추가하고 제공받은 HTML 파일 또는 메타 태그로 소유권을 확인할 수 있습니다. 제공된 실제 검증값을 사용해야 하며 현재 저장소에는 임의의 Google/Naver 계정 검증 태그를 넣지 않았습니다. [Google 소유권 확인 안내](https://support.google.com/webmasters/answer/9008080?hl=en)
 
-소유권 확인 후 홈페이지 URL 검사에서 색인 생성을 요청하거나 `https://dropgo.up.railway.app/sitemap.xml`을 제출할 수 있습니다. Google 계정 연결·소유권 확인·수동 색인 요청은 아직 수행하지 않았습니다. 요청해도 즉시 검색에 나타나는 것은 아닙니다. [Google 재크롤링 요청 안내](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl?hl=ko)
+소유권 확인 후 홈페이지 URL 검사에서 색인 생성을 요청하거나 `https://<your-service>.onrender.com/sitemap.xml`을 제출할 수 있습니다. Google 계정 연결·소유권 확인·수동 색인 요청은 아직 수행하지 않았습니다. 요청해도 즉시 검색에 나타나는 것은 아닙니다. [Google 재크롤링 요청 안내](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl?hl=ko)
 
 ## 주소가 바뀌면
 
-`index.html`의 canonical·Open Graph URL, `public/sitemap.xml`, `public/robots.txt`의 Sitemap URL, `PUBLIC_URL`을 함께 바꿉니다. 검색 제출 스크립트의 기본 origin도 갱신하거나 새 origin을 인자로 전달합니다. 소유 증명 파일을 새 주소에 배포하고 검증한 다음 새 홈페이지를 제출합니다. 현재 메타데이터와 사이트맵은 기존 운영 origin을 명시한 정적 파일입니다.
+운영 서버는 `PUBLIC_URL`(또는 Render의 `RENDER_EXTERNAL_URL`)에 맞춰 `index.html`의 canonical·Open Graph URL, `robots.txt`의 Sitemap URL, `sitemap.xml`의 `<loc>`을 런타임에 자동으로 치환해 제공합니다. 주소가 바뀌면 새 주소에 소유 증명 파일이 정상 배포되었는지 확인한 뒤 `npm run search:submit -- https://새주소`로 검색엔진에 다시 알립니다.

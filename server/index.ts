@@ -11,7 +11,7 @@ if (process.env.NODE_ENV !== 'production') {
   runtime.app.use(vite.middlewares);
   closeVite = () => vite.close();
 } else {
-  mountStatic(runtime.app);
+  mountStatic(runtime.app, undefined, config.publicUrl);
 }
 runtime.server.listen(config.port, config.host, () => console.log(`QuickDrop: ${config.publicUrl || `http://localhost:${config.port}`}`));
 let stopping = false;

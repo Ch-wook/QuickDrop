@@ -98,7 +98,7 @@ DataChannel 종료 이벤트가 `PEER_LEFT`보다 먼저 도착하는 경우 짧
 | `scripts/` | 모바일 HTTPS 실행과 현재 접속 상태 검사 |
 | `tests/` | 단위/통합, 브라우저·교차 엔진·HTTPS E2E |
 | `Dockerfile`, `compose.yaml` | production 컨테이너 |
-| `railway.json` | Docker 빌드, healthcheck, 1 replica 배포 설정 |
+| `render.yaml` | Render Blueprint (Docker 빌드, healthcheck, 단일 인스턴스) |
 
 상세 파일 트리, 프로토콜, 환경 변수와 연결 diagram은 [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md)에 있습니다.
 

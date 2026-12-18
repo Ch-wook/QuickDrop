@@ -159,7 +159,7 @@ server/
 shared/protocol.ts    공통 타입, Zod schema, URL/파일명, 청크 조립
 tests/                단위·통합 테스트, e2e/
 public/               favicon
-Dockerfile / compose.yaml / .env.example
+Dockerfile / compose.yaml / render.yaml / .env.example
 ```
 
 ## 연결·전송 프로토콜
@@ -192,7 +192,7 @@ DataChannel은 reliable/ordered 모드이며 다음 메시지를 교환합니다
 |---|---|---|
 | `PORT` | `3000` | 로컬 서버 포트 / Compose 호스트 공개 포트 |
 | `HOST` | `0.0.0.0` | 서버 listen 주소 |
-| `PUBLIC_URL` | 현재 origin | QR 주소 및 허용 origin, 배포 시 HTTPS origin |
+| `PUBLIC_URL` | 현재 origin(Render에서는 `RENDER_EXTERNAL_URL` 자동 사용) | QR 주소 및 허용 origin, 배포 시 HTTPS origin |
 | `ROOM_TTL` | `600000` | 2 Peer 미만 대기 Room 유효 시간(ms), Peer 퇴장 시 다시 시작 |
 | `MAX_FILE_SIZE` | `209715200` | 파일당 200MiB, 상한 1GiB |
 | `MAX_SESSION_BYTES` | `209715200` | 보관 중 수신 파일과 진행 중 수신 예약 용량 합계 200MiB |
@@ -244,9 +244,14 @@ docker compose down
 
 기본 주소는 <http://localhost:3000>입니다. 최종 이미지는 production dependencies와 빌드 결과만 포함하고, non-root 사용자·읽기 전용 파일시스템·healthcheck로 실행합니다. 볼륨이나 DB는 필요 없습니다. 실제 기기와 공개 배포에는 별도 HTTPS reverse proxy가 필요합니다. TURN은 외부 coturn/관리형 TURN을 `TURN_*` 변수로 연결하는 선택 구성입니다.
 
-### Railway 상시 배포
+### Render 상시 배포
 
-`railway.json`에 Docker 빌드, `/api/health`, 재시작 정책과 1 replica 구성이 있습니다. GitHub 저장소를 연결하고 기본 HTTPS 도메인을 발급한 뒤 `PUBLIC_URL=https://발급된주소`, `TRUST_PROXY=1`, `HOST=0.0.0.0`을 설정하세요. 실제 배포에는 Railway 계정 연결과 해당 계정의 사용 가능 플랜이 필요합니다. 무료/체험 사용량과 과금 조건은 [Railway 공식 문서](https://docs.railway.com/pricing/free-trial)를 확인하세요.
+`render.yaml` Blueprint에 Docker 빌드(`Dockerfile`), `/api/health` 헬스체크, `singapore` 리전, `free` 플랜, `main` 브랜치 자동 배포 설정이 포함되어 있습니다.
+
+1. [Render Dashboard](https://dashboard.render.com/)에서 **New → Blueprint**를 선택하고 GitHub 저장소(`Ch-wook/QuickDrop`)를 연결합니다.
+2. `render.yaml` 설정을 확인하고 배포하면 Render가 HTTPS 주소(`https://<서비스>.onrender.com`)와 `PORT`, `RENDER_EXTERNAL_URL`을 자동 주입합니다.
+3. 별도 커스텀 도메인을 연결할 때만 Render Environment에 `PUBLIC_URL=https://커스텀도메인`을 추가하세요.
+4. Room은 서버 메모리에 저장되므로 인스턴스 수는 1개로 유지해야 합니다. Free 플랜은 일정 시간 유휴 상태일 때 절전(spin down)될 수 있습니다. 자세한 절차와 검증 명령은 [DEPLOYMENT.md](./DEPLOYMENT.md)와 [Render 공식 문서](https://render.com/docs/blueprint-spec)를 참고하세요.
 
 ## 브라우저 호환성과 제한
 
