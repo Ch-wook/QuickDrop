@@ -215,4 +215,66 @@ describe('peer connection lifecycle', () => {
     expect(connection.setLocalDescription).not.toHaveBeenCalled();
     expect(app.callbacks.error).not.toHaveBeenCalled();
   });
+
+  it('ignores rejected ICE candidates without terminating the session', async () => {
+    const app = setup(); const socket = await join(app.session);
+    const negotiationId = crypto.randomUUID();
+    socket.receive({ type: 'PEER_JOINED', initiator: false, negotiationId }); await drain();
+    const connection = Connection.instances[0];
+    connection.addIceCandidate.mockRejectedValueOnce(new Error('Unsupported candidate'));
+    socket.receive({ type: 'OFFER', negotiationId, sdp: 'remote-offer' }); await drain();
+    socket.receive({ type: 'ICE_CANDIDATE', negotiationId, candidate: { candidate: 'candidate:bad', sdpMid: '0' } }); await drain();
+    expect(app.callbacks.status).not.toHaveBeenLastCalledWith('error');
+    expect(app.callbacks.error).not.toHaveBeenCalled();
+  });
+
+  it('preserves a healthy direct channel when signaling resume fails after a server restart', async () => {
+    vi.useFakeTimers();
+    const app = setup(); const socket = await join(app.session);
+    const resumeToken = crypto.randomUUID();
+    socket.receive({ ...room, resumeToken });
+    socket.receive({ type: 'PEER_JOINED', initiator: true }); await drain();
+    const connection = Connection.instances[0]; connection.channel.onopen?.();
+    expect(app.callbacks.status).toHaveBeenLastCalledWith('connected');
+    socket.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    const retried = Socket.instances.at(-1)!;
+    retried.onopen?.();
+    retried.receive({ type: 'ERROR', message: '자동 복구 시간이 지났습니다. 새 연결을 시작하세요.' }); await drain();
+    // Healthy P2P channel stays open and usable.
+    expect(connection.close).not.toHaveBeenCalled();
+    expect(app.callbacks.status).toHaveBeenLastCalledWith('connected');
+    expect(app.callbacks.error).not.toHaveBeenCalled();
+    app.session.transfers!.sendText('still works after server restart');
+    expect(connection.channel.send).toHaveBeenCalled();
+    // If the P2P channel later closes, fail cleanly.
+    connection.channel.readyState = 'closed';
+    connection.channel.onclose?.();
+    expect(app.callbacks.status).toHaveBeenLastCalledWith('error');
+    expect(app.callbacks.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('activates an already-open remote data channel immediately and guards duplicate onopen', async () => {
+    const app = setup(); const socket = await join(app.session);
+    socket.receive({ type: 'PEER_JOINED', initiator: false }); await drain();
+    const connection = Connection.instances[0] as Connection & { ondatachannel?: (event: { channel: Connection['channel'] }) => void };
+    connection.ondatachannel?.({ channel: connection.channel });
+    expect(app.callbacks.status).toHaveBeenLastCalledWith('connected');
+    const firstTransfers = app.session.transfers;
+    expect(firstTransfers).toBeDefined();
+    connection.channel.onopen?.();
+    expect(app.session.transfers).toBe(firstTransfers);
+  });
+
+  it('detects half-open zombie signaling sockets on wake via PING timeout and reconnects', async () => {
+    vi.useFakeTimers();
+    const app = setup(); const socket = await join(app.session);
+    socket.receive({ ...room, resumeToken: crypto.randomUUID() }); await drain();
+    app.session.wake();
+    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'PING' }));
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(socket.close).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(Socket.instances.length).toBeGreaterThan(1);
+  });
 });

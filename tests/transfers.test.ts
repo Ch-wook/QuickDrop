@@ -196,3 +196,65 @@ it.each(['TEXT', 'LINK', 'FILE_START'] as const)('rejects %s when receiver histo
   expect(app.records()[0].status).toBe('complete');
   expect(app.channel.readyState).toBe('open');
 });
+it('handles duplicate incoming IDs idempotently without closing the channel', async () => {
+  const app = setup();
+  app.channel.receive({ type: 'TEXT', id, text: 'hello once' });
+  await vi.waitFor(() => expect(app.records()).toHaveLength(1));
+  app.channel.receive({ type: 'TEXT', id, text: 'hello once' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(app.records()).toHaveLength(1);
+  expect(app.channel.readyState).toBe('open');
+  expect(app.errors).toEqual([]);
+  const acks = app.channel.sent.map(item => JSON.parse(item as string)).filter(msg => msg.type === 'TRANSFER_COMPLETE' && msg.id === id);
+  expect(acks).toHaveLength(2);
+});
+it('isolates out-of-order or truncated file errors without tearing down the channel', async () => {
+  const app = setup();
+  app.channel.receive({ type: 'FILE_START', id, name: 'broken.bin', size: 10, mime: '' });
+  app.channel.receive(encodeChunk(id, 3, new Uint8Array([1, 2])));
+  await vi.waitFor(() => expect(app.records()[0]?.status).toBe('error'));
+  expect(app.channel.readyState).toBe('open');
+  expect(JSON.parse(app.channel.sent.at(-1) as string)).toMatchObject({ type: 'TRANSFER_ERROR', id });
+  const okId = crypto.randomUUID();
+  app.channel.receive({ type: 'TEXT', id: okId, text: 'still alive' });
+  await vi.waitFor(() => expect(app.records()).toHaveLength(2));
+  expect(app.records()[1].status).toBe('complete');
+});
+it('rejects sendFiles and sendText when the channel is closed without leaving stuck sending items', () => {
+  const app = setup();
+  app.channel.close();
+  expect(() => app.engine.sendText('offline')).toThrow('상대 기기와 연결되어 있지 않습니다.');
+  expect(() => app.engine.sendFiles([new File(['data'], 'offline.txt')])).toThrow('상대 기기와 연결되어 있지 않습니다.');
+  expect(app.records()).toEqual([]);
+});
+it('retries transient DataChannel send errors during file transfer', async () => {
+  const app = setup();
+  let failedOnce = false;
+  const originalSend = app.channel.send.bind(app.channel);
+  app.channel.send = (value: string | ArrayBuffer) => {
+    if (value instanceof ArrayBuffer && !failedOnce) {
+      failedOnce = true;
+      throw new DOMException('Send queue full', 'OperationError');
+    }
+    originalSend(value);
+  };
+  app.engine.sendFiles([new File(['retry payload'], 'retry.txt', { type: 'text/plain' })]);
+  await vi.waitFor(() => expect(app.records()[0]?.status).toBe('confirming'));
+  expect(failedOnce).toBe(true);
+  expect(app.channel.sent.filter(item => item instanceof ArrayBuffer)).toHaveLength(1);
+});
+it('keeps slow-draining uploads alive while bufferedAmount keeps making progress', async () => {
+  vi.useFakeTimers();
+  const app = setup();
+  app.channel.bufferedAmount = 2 * 1024 * 1024;
+  app.engine.sendFiles([new File(['slow'], 'slow.txt')]);
+  for (let step = 0; step < 5; step++) {
+    await vi.advanceTimersByTimeAsync(20000);
+    app.channel.bufferedAmount -= 300 * 1024;
+  }
+  // 100s elapsed total (> 60s), but progress occurred every 20s so it must not time out.
+  expect(app.records()[0].status).toBe('sending');
+  app.channel.bufferedAmount = 0;
+  app.channel.dispatchEvent(new Event('bufferedamountlow'));
+  await vi.waitFor(() => expect(app.records()[0].status).toBe('confirming'));
+});

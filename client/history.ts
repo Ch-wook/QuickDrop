@@ -105,11 +105,15 @@ export class PairHistory {
         transaction.oncomplete = () => db.close();
         transaction.onabort = () => { db.close(); reject(transaction.error); };
       });
-      return (result?.items || []).slice(-MAX_HISTORY).map(item => ({ ...item, url: item.blob ? URL.createObjectURL(item.blob) : undefined }));
+      const unique = new Map<string, Transfer>();
+      for (const item of result?.items || []) unique.set(item.id, item);
+      return [...unique.values()].slice(-MAX_HISTORY).map(item => ({ ...item, url: item.blob ? URL.createObjectURL(item.blob) : undefined }));
     } catch { this.unavailable(); return []; }
   }
   save(items: Transfer[]) {
-    const finished = items.filter(item => !isActive(item.status)).slice(-MAX_HISTORY);
+    const unique = new Map<string, Transfer>();
+    for (const item of items) if (!isActive(item.status)) unique.set(item.id, item);
+    const finished = [...unique.values()].slice(-MAX_HISTORY);
     const signature = finished.map(item => `${item.id}:${item.status}:${item.blob?.size || 0}`).join('|');
     if (signature === this.signature) return;
     this.signature = signature;

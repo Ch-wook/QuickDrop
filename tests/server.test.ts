@@ -210,4 +210,12 @@ describe('HTTP and WebSocket integration', () => {
       if (i === 10) expect(peer.messages).toContainEqual({ type: 'ERROR', message: '연결 시도가 너무 많습니다. 1분 후 다시 시도하세요.' });
     }
   });
+  it('answers client PING signals with PONG even before a second peer joins', async () => {
+    const app = await setup(); const room = await (await app.create()).json();
+    const peer = await app.connect();
+    peer.send({ type: 'JOIN', roomId: room.roomId, ownerToken: room.ownerToken });
+    await expect.poll(() => peer.messages.some(m => m.type === 'JOINED')).toBe(true);
+    peer.send({ type: 'PING' });
+    await expect.poll(() => peer.messages.some(m => m.type === 'PONG')).toBe(true);
+  });
 });

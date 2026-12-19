@@ -29,9 +29,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     maxFileSize: numberEnv(env, 'MAX_FILE_SIZE', 209715200, 1, 1073741824),
     maxSessionBytes: numberEnv(env, 'MAX_SESSION_BYTES', 209715200, 1, 2147483648),
     iceServers: [
-      ...(env.STUN_URL === '' ? [] : [{ urls: env.STUN_URL || 'stun:stun.l.google.com:19302' }]),
+      ...(env.STUN_URL === '' ? [] : [{
+        urls: env.STUN_URL
+          ? env.STUN_URL.split(',').map(url => url.trim()).filter(Boolean)
+          : ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'],
+      }]),
       ...(turnUrls.length ? [{ urls: turnUrls, username: turnSecret ? undefined : env.TURN_USERNAME, credential: turnSecret ? undefined : env.TURN_PASSWORD }] : []),
-    ],
+    ] as { urls: string | string[]; username?: string; credential?: string }[],
   };
 }
 

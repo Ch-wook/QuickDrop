@@ -14,9 +14,11 @@ export class PeerSession {
   private disconnectTimer?: ReturnType<typeof setTimeout>;
   private retryTimer?: ReturnType<typeof setTimeout>;
   private repairTimer?: ReturnType<typeof setTimeout>;
+  private pongTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
   private terminal = false;
   private joined = false;
+  private signalingLost = false;
   private retry = 0;
   private recoveryStarted = 0;
   private repairs = 0;
@@ -50,14 +52,17 @@ export class PeerSession {
     } catch (error) { if (!this.closed) this.fail(error instanceof Error ? error.message : '연결을 시작할 수 없습니다.'); }
   }
   private healthy() { return this.channel?.readyState === 'open' && this.pc?.connectionState !== 'failed'; }
+  private clearPong() { clearTimeout(this.pongTimer); this.pongTimer = undefined; }
   private openSocket() {
-    if (this.closed || this.terminal) return;
+    if (this.closed || this.terminal || this.signalingLost) return;
     clearTimeout(this.retryTimer); this.retryTimer = undefined;
+    this.clearPong();
     const url = new URL('/ws', location.href); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     this.joined = false;
     const ws = this.ws = new WebSocket(url);
     ws.onopen = () => { if (this.ws === ws && this.join) ws.send(JSON.stringify(this.join)); };
     ws.onmessage = event => {
+      if (this.ws === ws) this.clearPong();
       this.signalChain = this.signalChain.then(async () => {
         if (!this.closed && !this.terminal && this.ws === ws) await this.handleSignal(JSON.parse(event.data));
       }).catch(() => this.fail('기기 간 직접 연결에 실패했습니다. 네트워크 환경을 확인하고 다시 시도하세요.'));
@@ -65,7 +70,8 @@ export class PeerSession {
     ws.onerror = () => { if (this.ws === ws) ws.close(); };
     ws.onclose = () => {
       if (this.ws !== ws || this.closed || this.terminal) return;
-      clearTimeout(this.socketTimer); this.joined = false;
+      clearTimeout(this.socketTimer); this.clearPong(); this.joined = false;
+      if (this.signalingLost) return;
       if (!this.join?.resumeToken) { this.fail('연결 서버에 접속할 수 없습니다. 네트워크를 확인하세요.'); return; }
       if (!this.healthy()) this.callbacks.status('recovering');
       this.scheduleSocketRetry();
@@ -73,26 +79,51 @@ export class PeerSession {
     if (this.join?.resumeToken) this.socketTimer = setTimeout(() => { if (!this.joined && this.ws === ws) ws.close(); }, 10000);
   }
   private scheduleSocketRetry() {
-    if (this.retryTimer || this.closed || this.terminal) return;
+    if (this.retryTimer || this.closed || this.terminal || this.signalingLost) return;
     this.recoveryStarted ||= Date.now();
-    if (Date.now() - this.recoveryStarted > 110000) { this.fail('자동 복구 시간이 지났습니다. 네트워크를 확인하고 새 연결을 시작하세요.'); return; }
+    if (Date.now() - this.recoveryStarted > 110000) {
+      if (this.healthy()) { this.signalingLost = true; return; }
+      this.fail('자동 복구 시간이 지났습니다. 네트워크를 확인하고 새 연결을 시작하세요.');
+      return;
+    }
     const delay = Math.min(10000, 500 * 2 ** Math.min(this.retry++, 5)) + Math.random() * 250;
     this.retryTimer = setTimeout(() => this.openSocket(), delay);
   }
   private signal(message: ClientSignal) {
     if (this.joined && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message));
   }
+  private sendLeave() {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      try { this.ws.send(JSON.stringify({ type: 'LEAVE' })); } catch { /* closing */ }
+    }
+  }
   wake() {
     if (this.closed || this.terminal) return;
+    if (this.signalingLost) {
+      if (!this.healthy()) this.fail('서버 연결이 만료되어 자동 복구할 수 없습니다. 새 연결을 시작하세요.');
+      return;
+    }
     if (this.ws?.readyState !== WebSocket.OPEN) {
       if (this.ws?.readyState !== WebSocket.CONNECTING && this.join?.resumeToken) this.openSocket();
-    } else if (this.pc && !this.healthy() && ['failed', 'disconnected', 'closed'].includes(this.pc.connectionState)) this.requestRepair();
+    } else {
+      if (this.joined && this.join?.resumeToken && !this.pongTimer) {
+        this.signal({ type: 'PING' });
+        const probed = this.ws;
+        this.pongTimer = setTimeout(() => {
+          this.pongTimer = undefined;
+          if (!this.closed && !this.terminal && this.ws === probed && probed.readyState === WebSocket.OPEN) probed.close();
+        }, 4000);
+      }
+      if (this.pc && !this.healthy() && ['failed', 'disconnected', 'closed'].includes(this.pc.connectionState)) this.requestRepair();
+    }
   }
   private requestRepair() {
     if (this.closed || this.terminal || this.repairTimer) return;
+    if (this.signalingLost) { this.fail('서버 연결이 만료되어 자동 복구할 수 없습니다. 새 연결을 시작하세요.'); return; }
     this.callbacks.status('recovering');
     this.repairTimer = setTimeout(() => {
       this.repairTimer = undefined;
+      if (this.signalingLost) { this.fail('서버 연결이 만료되어 자동 복구할 수 없습니다. 새 연결을 시작하세요.'); return; }
       if (!this.joined || this.ws?.readyState !== WebSocket.OPEN) { this.wake(); return; }
       if (++this.repairs > 3) { this.fail('직접 연결을 복구할 수 없습니다. 네트워크를 확인하고 새 연결을 시작하세요. 일부 네트워크에는 TURN 서버가 필요합니다.'); return; }
       this.signal({ type: 'RECONNECT' });
@@ -112,13 +143,18 @@ export class PeerSession {
     this.releaseUrls(this.records); this.records = []; this.pairId = pairId;
     this.history = pairId ? new PairHistory(pairId, this.callbacks.historyWarning || this.callbacks.error) : undefined;
     const records = this.history ? await this.history.load() : [];
-    if (this.closed || this.terminal) { this.releaseUrls(records); return; }
+    if (this.closed || this.terminal || this.pairId !== pairId) { this.releaseUrls(records); return; }
     this.records = records; this.history?.remember(records); this.callbacks.pair?.(pairId); this.callbacks.transfers(records);
+  }
+  private async addCandidateSafely(pc: RTCPeerConnection, candidate: RTCIceCandidateInit) {
+    try { await pc.addIceCandidate(candidate); } catch { /* ignore incompatible or stale ICE candidate */ }
   }
   private async handleSignal(message: ServerSignal) {
     switch (message.type) {
+      case 'PONG':
+        break;
       case 'JOINED':
-        clearTimeout(this.socketTimer); this.joined = true; this.retry = 0; this.recoveryStarted = 0;
+        clearTimeout(this.socketTimer); this.joined = true; this.signalingLost = false; this.retry = 0; this.recoveryStarted = 0;
         this.join = { type: 'JOIN', roomId: message.roomId, deviceId: this.device, resumeToken: message.resumeToken };
         this.callbacks.room(message);
         this.callbacks.status(this.healthy() ? 'connected' : this.pc ? 'recovering' : 'waiting');
@@ -144,18 +180,22 @@ export class PeerSession {
         const pc = this.pc = new RTCPeerConnection({ iceServers: this.config.iceServers });
         const negotiationId = this.negotiationId;
         pc.onicecandidate = event => { if (event.candidate && this.pc === pc) this.signal({ type: 'ICE_CANDIDATE', negotiationId, candidate: event.candidate.toJSON() as RTCIceCandidateInit & { candidate: string } }); };
+        pc.oniceconnectionstatechange = () => {
+          if (this.pc !== pc) return;
+          if (pc.iceConnectionState === 'failed') this.connectionLost(pc);
+        };
         pc.onconnectionstatechange = () => {
           if (this.pc !== pc) return;
           if (pc.connectionState === 'failed') this.connectionLost(pc);
           if (pc.connectionState === 'disconnected') {
             this.callbacks.status('recovering'); clearTimeout(this.disconnectTimer);
-            this.disconnectTimer = setTimeout(() => { if (this.pc === pc && pc.connectionState === 'disconnected') this.connectionLost(pc); }, 30000);
+            this.disconnectTimer = setTimeout(() => { if (this.pc === pc && pc.connectionState === 'disconnected') this.connectionLost(pc); }, 5000);
           } else {
             clearTimeout(this.disconnectTimer);
             if (pc.connectionState === 'connected' && this.healthy()) this.callbacks.status('connected');
           }
         };
-        pc.ondatachannel = event => this.attachChannel(event.channel, pc);
+        pc.ondatachannel = event => this.attachChannel(event.channel, pc, true);
         if (message.initiator) {
           this.attachChannel(pc.createDataChannel('quickdrop', { ordered: true }), pc);
           const offer = await pc.createOffer(); if (this.pc !== pc) return;
@@ -170,7 +210,7 @@ export class PeerSession {
         const pc = this.pc; if (!pc) return;
         await pc.setRemoteDescription({ type: message.type === 'OFFER' ? 'offer' : 'answer', sdp: message.sdp });
         if (this.pc !== pc) return;
-        for (const candidate of this.candidates.splice(0)) { await pc.addIceCandidate(candidate); if (this.pc !== pc) return; }
+        for (const candidate of this.candidates.splice(0)) { await this.addCandidateSafely(pc, candidate); if (this.pc !== pc) return; }
         if (message.type === 'OFFER') {
           const answer = await pc.createAnswer(); if (this.pc !== pc) return;
           await pc.setLocalDescription(answer);
@@ -180,25 +220,38 @@ export class PeerSession {
       }
       case 'ICE_CANDIDATE':
         if (message.negotiationId !== this.negotiationId) return;
-        if (this.pc?.remoteDescription) await this.pc.addIceCandidate(message.candidate);
+        if (this.pc?.remoteDescription) await this.addCandidateSafely(this.pc, message.candidate);
         else if (this.candidates.length < 100) this.candidates.push(message.candidate);
         break;
       case 'PEER_LEFT':
         this.resetConnection(); this.repairs = 0; this.callbacks.status('waiting');
         this.callbacks.error('상대 기기가 나갔습니다. 같은 QR 또는 코드로 다시 연결할 수 있습니다.'); break;
       case 'ROOM_EXPIRED': this.fail('연결 대기 시간이 만료되었습니다. 새 연결을 시작하세요.', 'expired'); break;
-      case 'ERROR': this.fail(message.message); break;
+      case 'ERROR':
+        if (this.healthy() && this.join?.resumeToken) {
+          this.signalingLost = true;
+          clearTimeout(this.socketTimer); clearTimeout(this.retryTimer); this.clearPong();
+          this.ws?.close();
+          break;
+        }
+        this.fail(message.message);
+        break;
     }
   }
-  private attachChannel(channel: RTCDataChannel, pc: RTCPeerConnection) {
+  private attachChannel(channel: RTCDataChannel, pc: RTCPeerConnection, remote = false) {
     this.channel = channel;
-    channel.onopen = () => {
+    let opened = false;
+    const handleOpen = () => {
+      if (opened) return;
       if (this.closed || this.pc !== pc) { channel.close(); return; }
+      opened = true;
       clearTimeout(this.connectionTimer); clearTimeout(this.repairTimer); this.repairTimer = undefined; this.repairs = 0;
       this.transfers = new Transfers(channel, this.config, this.publish, this.callbacks.error, this.records);
       this.callbacks.status('connected');
     };
+    channel.onopen = handleOpen;
     channel.onclose = () => this.connectionLost(pc); channel.onerror = () => this.connectionLost(pc);
+    if (remote && channel.readyState === 'open') handleOpen();
   }
   private connectionLost(pc: RTCPeerConnection) {
     if (this.closed || this.terminal || this.pc !== pc) return;
@@ -214,14 +267,14 @@ export class PeerSession {
   }
   private fail(message: string, status: ConnectionStatus = 'error') {
     if (this.closed || this.terminal) return;
-    this.signal({ type: 'LEAVE' }); this.terminal = true; this.abort.abort();
-    clearTimeout(this.socketTimer); clearTimeout(this.retryTimer); this.resetConnection(); this.ws?.close();
+    this.sendLeave(); this.terminal = true; this.abort.abort();
+    clearTimeout(this.socketTimer); clearTimeout(this.retryTimer); this.clearPong(); this.resetConnection(); this.ws?.close();
     this.callbacks.status(status); this.callbacks.error(message);
   }
   destroy() {
     if (this.closed) return;
-    this.signal({ type: 'LEAVE' }); this.closed = true; this.abort.abort();
-    clearTimeout(this.socketTimer); clearTimeout(this.retryTimer); this.resetConnection(); this.ws?.close();
+    this.sendLeave(); this.closed = true; this.abort.abort();
+    clearTimeout(this.socketTimer); clearTimeout(this.retryTimer); this.clearPong(); this.resetConnection(); this.ws?.close();
     this.releaseUrls(this.records); this.records = [];
   }
 }

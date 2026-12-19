@@ -23,6 +23,7 @@ export const signalSchema = z.discriminatedUnion('type', [
     .refine(v => Boolean(v.roomId) !== Boolean(v.code), 'Specify roomId OR code'),
   z.object({ type: z.literal('LEAVE') }).strict(),
   z.object({ type: z.literal('RECONNECT') }).strict(),
+  z.object({ type: z.literal('PING') }).strict(),
   z.object({ type: z.literal('OFFER'), sdp: z.string().min(1).max(32000), negotiationId: z.string().uuid().optional() }).strict(),
   z.object({ type: z.literal('ANSWER'), sdp: z.string().min(1).max(32000), negotiationId: z.string().uuid().optional() }).strict(),
   z.object({ type: z.literal('ICE_CANDIDATE'), candidate, negotiationId: z.string().uuid().optional() }).strict(),
@@ -35,8 +36,9 @@ export type ServerSignal =
   | { type: 'PEER_JOINED' | 'PEER_RESUMED'; initiator: boolean; peerDeviceId?: string; negotiationId?: string }
   | { type: 'PEER_LEFT' }
   | { type: 'ROOM_EXPIRED' }
+  | { type: 'PONG' }
   | { type: 'ERROR'; message: string }
-  | Exclude<ClientSignal, { type: 'JOIN' | 'LEAVE' | 'RECONNECT' }>;
+  | Exclude<ClientSignal, { type: 'JOIN' | 'LEAVE' | 'RECONNECT' | 'PING' }>;
 
 export function asLink(value: string): string | null {
   try {

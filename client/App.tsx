@@ -12,6 +12,20 @@ import { formatRemaining, normalizeJoinCode } from './ux-helpers';
 const statuses: Record<ConnectionStatus, string> = { starting: '연결 준비 중', waiting: '연결 대기 중', connecting: '기기 연결 중', connected: '상대 기기 연결됨', recovering: '연결 자동 복구 중', disconnected: '연결 끊김', expired: '세션 만료', error: '연결 실패' };
 const ENTER_SEND_KEY = 'quickdrop-enter-send';
 
+function clipboardFiles(data: DataTransfer | null | undefined): File[] {
+  if (!data) return [];
+  const direct = Array.from(data.files || []);
+  if (direct.length) return direct;
+  const fromItems: File[] = [];
+  for (const item of Array.from(data.items || [])) {
+    if (item.kind === 'file') {
+      const file = item.getAsFile();
+      if (file) fromItems.push(file);
+    }
+  }
+  return fromItems;
+}
+
 export function App() {
   const [config, setConfig] = useState<PublicConfig>();
   const [status, setStatus] = useState<ConnectionStatus>('starting');
@@ -39,6 +53,7 @@ export function App() {
   const session = useRef<PeerSession | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const textRef = useRef('');
   const generation = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
@@ -47,6 +62,7 @@ export function App() {
   const unreadHidden = useRef(0);
   const seenItemIds = useRef<Set<string>>(new Set());
   const connected = status === 'connected';
+  const joining = status === 'starting' || status === 'connecting';
   const browsingArchive = !!selectedPairId && selectedPairId !== activePairId;
   const canSend = connected && !browsingArchive;
   const visibleItems = browsingArchive ? archivedItems : items;
@@ -57,11 +73,16 @@ export function App() {
   const canNativeShare = phoneReady && typeof navigator.share === 'function';
   const remainingLabel = status === 'waiting' && room?.expiresAt ? formatRemaining(room.expiresAt, now) : '';
 
+  const updateText = useCallback((value: string) => {
+    textRef.current = value;
+    setText(value);
+  }, []);
+
   function start(settings: PublicConfig, target?: { roomId?: string; code?: string }) {
     const current = ++generation.current;
     session.current?.destroy();
     seenItemIds.current = new Set();
-    setRoom(undefined); setQr(''); setItems([]); setActivePairId(undefined); setSelectedPairId(undefined); setError(''); setHistoryWarning(''); setText('');
+    setRoom(undefined); setQr(''); setItems([]); setActivePairId(undefined); setSelectedPairId(undefined); setError(''); setHistoryWarning(''); updateText('');
     const peer = new PeerSession(settings, {
       status: value => { if (generation.current === current) { setStatus(value); if (value === 'connected') setError(''); } },
       room: value => { if (generation.current === current) { setRoom(value); setNow(Date.now()); } },
@@ -113,6 +134,14 @@ export function App() {
     };
   }, []);
   useEffect(() => {
+    if (terminal) return;
+    // Keep free-tier cloud instances awake while the user actively has QuickDrop open.
+    const timer = setInterval(() => {
+      if (!document.hidden) void fetch('/api/health', { cache: 'no-store' }).catch(() => undefined);
+    }, 240000);
+    return () => clearInterval(timer);
+  }, [terminal]);
+  useEffect(() => {
     if (status !== 'waiting' || !room?.expiresAt) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -150,6 +179,7 @@ export function App() {
   }, [browsingArchive, selectedPairId, archiveRevision]);
 
   const files = useCallback((selected: File[]) => {
+    if (!selected.length) return;
     if (!canSend) { setError(browsingArchive ? '현재 연결 대화방으로 돌아간 뒤 보내세요.' : '다른 기기를 먼저 연결하세요.'); return; }
     try { session.current?.transfers?.sendFiles(selected); } catch (error) { setError(error instanceof Error ? error.message : '파일을 보낼 수 없습니다.'); }
   }, [canSend, browsingArchive]);
@@ -158,25 +188,26 @@ export function App() {
       if (!canSend) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) return;
-      const pastedFiles = Array.from(event.clipboardData?.files || []);
+      const pastedFiles = clipboardFiles(event.clipboardData);
       if (pastedFiles.length) { event.preventDefault(); files(pastedFiles); return; }
       const pastedText = event.clipboardData?.getData('text/plain');
       if (pastedText) {
         event.preventDefault();
-        setText(previous => (previous ? `${previous}\n${pastedText}` : pastedText).slice(0, MAX_TEXT_LENGTH));
+        const next = (textRef.current ? `${textRef.current}\n${pastedText}` : pastedText).slice(0, MAX_TEXT_LENGTH);
+        updateText(next);
         textarea.current?.focus();
         setNotice('텍스트를 입력창에 붙여넣었어요.');
       }
     };
     window.addEventListener('paste', onGlobalPaste);
     return () => window.removeEventListener('paste', onGlobalPaste);
-  }, [canSend, files]);
+  }, [canSend, files, updateText]);
 
   async function renameRoom(id: string, name: string) {
     try { await renameHistoryRoom(id, name); setNotice('대화방 이름을 저장했습니다.'); }
     catch { setHistoryWarning('대화방 이름을 저장할 수 없습니다. 브라우저 저장 공간을 확인하세요.'); }
   }
-  function selectRoom(id?: string) { setSelectedPairId(id); setText(''); }
+  function selectRoom(id?: string) { setSelectedPairId(id); updateText(''); }
   function clearHistory() {
     if (!browsingArchive) { session.current?.clearHistory(); return; }
     if (!selectedPairId) return;
@@ -208,16 +239,23 @@ export function App() {
   }, [room, joinUrl, copy]);
   const cancelTransfer = useCallback((id: string) => session.current?.transfers?.cancel(id), []);
   function sendText() {
-    if (!text.trim() || !canSend) return;
-    try { session.current?.transfers?.sendText(text); setText(''); textarea.current?.focus(); }
-    catch (error) { setError(error instanceof Error ? error.message : '텍스트를 보낼 수 없습니다.'); }
+    const payload = textRef.current;
+    if (!payload.trim() || !canSend) return;
+    updateText('');
+    try {
+      session.current?.transfers?.sendText(payload);
+      textarea.current?.focus();
+    } catch (error) {
+      updateText(payload);
+      setError(error instanceof Error ? error.message : '텍스트를 보낼 수 없습니다.');
+    }
   }
   function newSession() { if (!config) { location.href = '/'; return; } history.replaceState(null, '', '/'); start(config); }
   return <div className="app-shell"
     onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; setDragging(true); } }}
     onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
     onDragLeave={event => { event.preventDefault(); if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false); } }}
-    onDrop={event => { event.preventDefault(); dragDepth.current = 0; setDragging(false); files(Array.from(event.dataTransfer.files)); }}>
+    onDrop={event => { event.preventDefault(); dragDepth.current = 0; setDragging(false); const dropped = Array.from(event.dataTransfer.files); if (dropped.length) files(dropped); }}>
     <header className="header"><a className="brand" href="/" aria-label="QuickDrop 홈"><span className="brand-mark"><Icon name="bolt" size={23} /></span>QuickDrop<span className="beta">BETA</span></a><div className="header-right"><span className="private-label"><Icon name="lock" size={14} />나의 기기 사이, 안전하게</span><button ref={helpButton} className="help-button" onClick={() => setHelp(true)}>사용 방법 <span>↗</span></button></div></header>
     <main>
       <section className="intro"><div className="eyebrow"><span />설치도, 로그인도 필요 없이</div><h1>기기 사이, <span>가장 짧은 거리.</span></h1><p>텍스트부터 파일까지. 연결하고, 바로 보내세요.</p></section>
@@ -235,7 +273,7 @@ export function App() {
             {!!room && !terminal && <div className="link-actions"><button className="copy-link" onClick={() => void copy(joinUrl)}><Icon name="link" size={14} />{phoneReady ? '연결 링크 복사' : '이 PC의 연결 링크 복사'}</button>{canNativeShare && <button className="copy-link" onClick={() => void shareLink()}><Icon name="share" size={14} />공유</button>}</div>}
           </>}
           <div className="connection-bottom">
-            {connected || terminal ? <button className="secondary-button full-width" onClick={newSession}><Icon name="refresh" size={16} />새 연결 시작</button> : <><div className="divider"><span>연결 코드가 있나요?</span></div><form className="code-form" onSubmit={event => { event.preventDefault(); if (config && code.length === 6) { history.replaceState(null, '', '/'); start(config, { code }); } }}><label className="sr-only" htmlFor="join-code">6자리 연결 코드</label><input id="join-code" inputMode="numeric" autoComplete="off" placeholder="6자리 코드 입력" value={code} maxLength={12} onChange={event => setCode(normalizeJoinCode(event.target.value))} /><button className="join-button" aria-label="코드로 연결" disabled={code.length !== 6 || !config}><Icon name="arrow" size={20} /></button></form></>}
+            {connected || terminal ? <button className="secondary-button full-width" onClick={newSession}><Icon name="refresh" size={16} />새 연결 시작</button> : <><div className="divider"><span>연결 코드가 있나요?</span></div><form className="code-form" onSubmit={event => { event.preventDefault(); if (config && code.length === 6 && !joining) { history.replaceState(null, '', '/'); start(config, { code }); } }}><label className="sr-only" htmlFor="join-code">6자리 연결 코드</label><input id="join-code" inputMode="numeric" autoComplete="off" placeholder="6자리 코드 입력" value={code} maxLength={12} onChange={event => setCode(normalizeJoinCode(event.target.value))} /><button className="join-button" aria-label="코드로 연결" disabled={code.length !== 6 || !config || joining}><Icon name="arrow" size={20} /></button></form></>}
           </div>
         </aside>
 
@@ -250,11 +288,11 @@ export function App() {
               {archiveLoading ? <div className="archive-loading" role="status">기록을 불러오고 있어요.</div> : visibleItems.length === 0 ? <div className="empty-state"><div className="empty-illustration"><div className="orbit" /><div className="floating-small"><Icon name="image" size={22} /></div><div className="floating-file"><Icon name="file" size={38} /></div><div className="floating-send"><Icon name="send" size={21} /></div></div><h3>{browsingArchive ? '저장된 기록이 없어요' : connected ? '첫 번째 자료를 보내보세요' : '옮기고 싶은 것, 무엇이든.'}</h3><p>링크를 붙여넣거나 파일을 끌어다 놓으세요.<br />자료는 연결된 기기로 바로 전달됩니다.</p><div className="type-chips"><span>텍스트</span><span>링크</span><span>이미지</span><span>파일</span></div></div> : null}
             </TransferHistory>
             <div className={`composer ${!canSend ? 'inactive' : ''}`}>
-              <label className="sr-only" htmlFor="message">보낼 텍스트 또는 링크</label><textarea ref={textarea} id="message" placeholder={browsingArchive ? '이전 기록을 보는 중이에요. 현재 연결로 돌아가서 보내세요.' : connected ? '텍스트나 링크를 입력하세요. 어디서나 Ctrl/⌘+V로 이미지·파일도 바로 보낼 수 있어요.' : '기기 연결 후 텍스트나 링크를 입력하세요.'} value={text} maxLength={MAX_TEXT_LENGTH} disabled={!canSend} onChange={event => setText(event.target.value)} onKeyDown={event => {
-                if (event.nativeEvent.isComposing || event.key !== 'Enter') return;
+              <label className="sr-only" htmlFor="message">보낼 텍스트 또는 링크</label><textarea ref={textarea} id="message" placeholder={browsingArchive ? '이전 기록을 보는 중이에요. 현재 연결로 돌아가서 보내세요.' : connected ? '텍스트나 링크를 입력하세요. 어디서나 Ctrl/⌘+V로 이미지·파일도 바로 보낼 수 있어요.' : '기기 연결 후 텍스트나 링크를 입력하세요.'} value={text} maxLength={MAX_TEXT_LENGTH} disabled={!canSend} onChange={event => updateText(event.target.value)} onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key !== 'Enter') return;
                 if (event.ctrlKey || event.metaKey || (enterToSend && !event.shiftKey && !event.altKey)) { event.preventDefault(); sendText(); }
-              }} onPaste={event => { const pasted = Array.from(event.clipboardData.files); if (pasted.length) { event.preventDefault(); files(pasted); } }} />
-              <div className="composer-toolbar"><input ref={input} className="sr-only" type="file" id="files" multiple disabled={!canSend} onChange={event => { files(Array.from(event.target.files || [])); event.target.value = ''; }} /><button className="attach-button" disabled={!canSend} onClick={() => input.current?.click()}><Icon name="paperclip" size={18} />파일 첨부</button><label className="sr-only" htmlFor="files">전송할 파일 선택</label><label className="enter-toggle"><input type="checkbox" checked={enterToSend} onChange={event => toggleEnterToSend(event.target.checked)} />Enter 전송</label>{text.length > 0 && <span className={`char-count ${text.length > MAX_TEXT_LENGTH * 0.9 ? 'near-limit' : ''}`}>{text.length.toLocaleString()} / {MAX_TEXT_LENGTH.toLocaleString()}</span>}<span className="shortcut">{enterToSend ? 'Enter 전송 · Shift+Enter 줄바꿈' : 'Ctrl / ⌘ + Enter'}</span><button className="send-button" disabled={!canSend || !text.trim()} onClick={sendText}>보내기<Icon name="arrow" size={17} /></button></div>
+              }} onPaste={event => { const pasted = clipboardFiles(event.clipboardData); if (pasted.length) { event.preventDefault(); files(pasted); } }} />
+              <div className="composer-toolbar"><input ref={input} className="sr-only" type="file" id="files" multiple disabled={!canSend} onChange={event => { const picked = Array.from(event.target.files || []); if (picked.length) files(picked); event.target.value = ''; }} /><button className="attach-button" disabled={!canSend} onClick={() => input.current?.click()}><Icon name="paperclip" size={18} />파일 첨부</button><label className="sr-only" htmlFor="files">전송할 파일 선택</label><label className="enter-toggle"><input type="checkbox" checked={enterToSend} onChange={event => toggleEnterToSend(event.target.checked)} />Enter 전송</label>{text.length > 0 && <span className={`char-count ${text.length > MAX_TEXT_LENGTH * 0.9 ? 'near-limit' : ''}`}>{text.length.toLocaleString()} / {MAX_TEXT_LENGTH.toLocaleString()}</span>}<span className="shortcut">{enterToSend ? 'Enter 전송 · Shift+Enter 줄바꿈' : 'Ctrl / ⌘ + Enter'}</span><button className="send-button" disabled={!canSend || !text.trim()} onClick={sendText}>보내기<Icon name="arrow" size={17} /></button></div>
             </div>
             <div className="transfer-footnote"><Icon name="shield" size={13} /><span>기록은 이 브라우저에 저장돼요.</span><span className="file-limit">파일당 최대 {formatBytes(config?.maxFileSize || 209715200)}</span></div>
           </div>

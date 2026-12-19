@@ -144,6 +144,9 @@ export function createApp(config: Config) {
           notifyPair(room.roomId, resumed ? 'PEER_RESUMED' : 'PEER_JOINED');
         } else if (message.type === 'LEAVE') {
           leave(peerId); ws.close(1000, 'Left');
+        } else if (message.type === 'PING') {
+          peer.alive = true;
+          send(ws, { type: 'PONG' });
         } else {
           const room = rooms.rooms.get(peer.roomId || '');
           if (!room || room.peers.size !== 2) throw new Error('상대 기기가 연결되어 있지 않습니다.');
