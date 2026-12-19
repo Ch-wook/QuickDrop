@@ -6,21 +6,19 @@
 
 ## 짧은 주소로 바로 사용하기
 
-**접속 링크: [da.gd/quickdrop](https://da.gd/quickdrop)** — `da.gd/` 뒤에 서비스 이름 `quickdrop`을 그대로 입력합니다. 숫자는 없습니다.
+**접속 링크: [spoo.me/qd](https://spoo.me/qd)** — 가장 짧은 10글자 주소입니다. 기억하기 쉬운 **[spoo.me/qdrop](https://spoo.me/qdrop)**, **[spoo.me/quickdrop](https://spoo.me/quickdrop)** 도 같은 페이지로 바로 연결됩니다.
 
 브라우저 **주소창**에 아래 주소를 입력하고 Enter를 누르세요. 모두 소문자입니다.
 
 ```text
-da.gd/quickdrop
+spoo.me/qd
 ```
 
-2026-10-12에 실제 등록하고 모바일 크기의 브라우저에서 접속을 확인한 링크입니다. 별도 도메인 구매나 가입 없이 사용할 수 있습니다. QuickDrop 홈페이지 **https://dropgo.up.railway.app/** 로 연결됩니다. 이전 `da.gd/qd20` 주소도 같은 서비스를 가리킵니다.
-
-새로 만든 링크에는 da.gd의 보안 안내 화면이 나타날 수 있습니다. **`https://dropgo.up.railway.app/` 주소를 눌러** QuickDrop으로 이동하세요. 접속 후 주소창에 원래 서비스 주소가 표시되며, 전송 기록도 기존 주소의 같은 브라우저에 이어서 저장됩니다. 한 번 열고 북마크나 홈 화면 바로가기로 저장하면 다음부터 입력 없이 열 수 있습니다.
+별도 도메인 구매나 가입 없이 사용할 수 있으며, 중간 안내 화면 없이 QuickDrop 홈페이지 **https://quickdrop-ze31.onrender.com/** 로 바로 이동합니다. 접속 후 주소창에 원래 서비스 주소가 표시되며, 전송 기록도 기존 주소의 같은 브라우저에 이어서 저장됩니다. 한 번 열고 북마크나 홈 화면 바로가기로 저장하면 다음부터 입력 없이 열 수 있습니다.
 
 ### PC·휴대폰 또는 PC·PC 연결
 
-1. 첫 번째 기기에서 `da.gd/quickdrop`으로 QuickDrop을 엽니다.
+1. 첫 번째 기기에서 `spoo.me/qd`로 QuickDrop을 엽니다.
 2. 휴대폰은 첫 기기 화면의 **QR 코드**를 스캔해 연결합니다. PC끼리 연결할 때는 두 번째 PC에서도 짧은 주소를 열고 첫 PC의 **6자리 연결 코드**를 입력합니다.
 3. 양쪽에 **연결됨** 표시가 나타나면 자료를 보냅니다. 텍스트·링크는 입력 후 ‘보내기’, 파일은 ‘파일 첨부’ 또는 드래그·드롭으로 전송합니다. 파일당 최대 **200MB**를 지원합니다(실제 제한은 200MiB = 209,715,200바이트).
 4. 받은 파일 하나는 옆의 다운로드 버튼으로 저장합니다. 여러 개는 파일 앞의 **체크박스**를 선택한 뒤 **‘선택 다운로드’**, 모두 받으려면 **‘전체 다운로드’**를 누릅니다. 선택한 파일이 **ZIP 하나**로 내려받아집니다. 자동으로 저장되지 않으면 **‘ZIP 다시 저장’**을 누르세요. 전송하는 동안 양쪽 기기의 페이지를 열어두세요.
@@ -32,8 +30,8 @@ ZIP 다운로드는 **현재 보고 있는 대화방의 전송이 완료된 받�
 
 ### 짧은 주소가 열리지 않을 때
 
-- 원래 주소 [dropgo.up.railway.app](https://dropgo.up.railway.app/)으로 바로 접속합니다.
-- 현재 안내 주소는 **`da.gd/quickdrop`**입니다. `is.gd/qd200` 등록은 실패했으며 사용할 링크가 아닙니다.
+- 원래 주소 [quickdrop-ze31.onrender.com](https://quickdrop-ze31.onrender.com/)으로 바로 접속합니다.
+- 현재 안내 주소는 **`spoo.me/qd`** (보조: `spoo.me/qdrop`, `spoo.me/quickdrop`)입니다. 이전 `da.gd/quickdrop`은 구 Railway 주소를 가리키므로 사용하지 않습니다.
 - 단축 주소는 홈페이지를 여는 입구입니다. 상대 연결에는 QuickDrop 화면의 QR·6자리 코드를 사용합니다. 짧은 주소를 다시 발급하거나 기존 Room의 비밀 참가 링크를 등록할 필요가 없습니다.
 
 발급·접속 확인과 운영 시 주의할 사항은 [SHORT_LINK.md](./SHORT_LINK.md)에 정리했습니다. 개발 환경 실행 방법은 아래 ‘실행’을 참고하세요.
@@ -44,7 +42,7 @@ ZIP 다운로드는 **현재 보고 있는 대화방의 전송이 완료된 받�
 
 전체 프로젝트 요약은 [PROJECT_OVERVIEW.md](./PROJECT_OVERVIEW.md), 구현 현황과 남은 작업은 [PROJECT_STATUS.md](./PROJECT_STATUS.md), 파일·API 구성은 [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md), 검사 결과는 [VALIDATION.md](./VALIDATION.md)를 참고하세요.
 
-서비스 주소: **https://dropgo.up.railway.app**. 2026-10-13 받은 파일의 선택·전체 ZIP 다운로드를 배포하고 공개 사이트의 파일 전송·ZIP 저장을 확인했습니다. 상대별 대화방과 이전 파일 다운로드도 지원합니다. 기존에 열린 페이지는 **두 기기에서 한 번 새로고침**하세요. 배포 기록은 [DEPLOYMENT.md](./DEPLOYMENT.md), 다운로드 방법은 [BULK_DOWNLOADS.md](./BULK_DOWNLOADS.md), 연결과 보관 범위는 [RELIABILITY.md](./RELIABILITY.md), 검사 환경·결과는 [VALIDATION.md](./VALIDATION.md)에 있습니다.
+서비스 주소: **https://quickdrop-ze31.onrender.com** (짧은 주소: **https://spoo.me/qd**). 배포 기록은 [DEPLOYMENT.md](./DEPLOYMENT.md), 다운로드 방법은 [BULK_DOWNLOADS.md](./BULK_DOWNLOADS.md), 연결과 보관 범위는 [RELIABILITY.md](./RELIABILITY.md), 검사 환경·결과는 [VALIDATION.md](./VALIDATION.md)에 있습니다.
 
 상대별 ‘이전 대화방’ 목록과 이름 저장을 추가했습니다. 다른 기기와 연결했다가 돌아와도 같은 브라우저 조합의 기록을 이어가며 연결 전에도 기록을 열어볼 수 있습니다. [사용 방법·보관 범위](./HISTORY_ROOMS.md), [전체 프로젝트 정리](./PROJECT_OVERVIEW.md)
 
